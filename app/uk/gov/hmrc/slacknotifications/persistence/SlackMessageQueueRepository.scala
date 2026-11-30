@@ -19,13 +19,13 @@ package uk.gov.hmrc.slacknotifications.persistence
 import cats.Monad
 import cats.implicits._
 import org.bson.types.ObjectId
-import org.mongodb.scala.model.{Filters, IndexModel, IndexOptions, Indexes, Updates}
+import org.mongodb.scala.model.{Filters, IndexModel, IndexOptions, Indexes, Projections, Sorts, Updates}
 import play.api.Configuration
 import uk.gov.hmrc.mongo.MongoComponent
 import uk.gov.hmrc.mongo.play.json.Codecs
 import uk.gov.hmrc.mongo.workitem.{ProcessingStatus, WorkItem, WorkItemFields, WorkItemRepository}
 import uk.gov.hmrc.slacknotifications.model.{NotificationResult, QueuedSlackMessage}
-import org.mongodb.scala.{ObservableFuture, SingleObservableFuture}
+import org.mongodb.scala.bson.collection.immutable.Document
 
 import java.time.{Duration, Instant}
 import java.util.UUID
@@ -78,11 +78,42 @@ class SlackMessageQueueRepository @Inject()(
   def resetInProgress(): Future[Unit] =
     collection
       .updateMany(
-        filter = Filters.equal("status", ProcessingStatus.toBson(ProcessingStatus.InProgress)),
-        update = Updates.set("status", ProcessingStatus.toBson(ProcessingStatus.ToDo))
+        filter = Filters.equal[ProcessingStatus]("status", ProcessingStatus.InProgress),
+        update = Updates.set[ProcessingStatus]("status", ProcessingStatus.ToDo)
       )
       .toFuture()
       .map(_ => ())
+
+  def deleteQueuedMessages(
+    count       : Int,
+    channel     : Option[String]
+  ): Future[Long] =
+    val filter = Filters.and(
+      Seq(Filters.in[ProcessingStatus](
+        "status", ProcessingStatus.ToDo, ProcessingStatus.InProgress, ProcessingStatus.Failed
+      )) ++
+        channel.map(value => Filters.equal("item.slackMessage.channel", value))*
+    )
+
+    def deleteBatch(remaining: Int, deleted: Long): Future[Long] =
+      if remaining <= 0 then Future.successful(deleted)
+      else
+        collection.withDocumentClass[Document]()
+          .find(filter)
+          .projection(Projections.include("_id"))
+          .sort(Sorts.ascending("receivedAt", "_id"))
+          .limit(remaining.min(1000))
+          .toFuture()
+          .flatMap: documents =>
+            if documents.isEmpty then Future.successful(deleted)
+            else
+              val ids = documents.map(_("_id").asObjectId().getValue)
+              collection
+                .deleteMany(Filters.and(filter, Filters.in("_id", ids*)))
+                .toFuture()
+                .flatMap(result => deleteBatch(remaining - ids.size, deleted + result.getDeletedCount))
+
+    deleteBatch(count, 0L)
 
   def getByMsgId(msgId: UUID): Future[Seq[WorkItem[QueuedSlackMessage]]] =
     collection
