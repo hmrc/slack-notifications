@@ -2,3 +2,5 @@
 
 POST        /v2/notification          uk.gov.hmrc.slacknotifications.controllers.v2.NotificationController.sendNotification()
 GET         /v2/:msgId/status         uk.gov.hmrc.slacknotifications.controllers.v2.NotificationController.status(msgId: java.util.UUID)
+
+POST        /v2/queue/cleanup         uk.gov.hmrc.slacknotifications.controllers.v2.QueueCleanupController.cleanup()

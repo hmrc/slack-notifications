@@ -233,6 +233,22 @@ If your message is unable to be queued because of an issue with the channel look
 |not_a_real_team                         | Team is not a real MDTP team with human members                        |
 |not_a_real_github_user                  | Github user is not a real person, e.g. CI user                         |
 
+## Clear queued notifications
+
+Send a JSON object to `POST /slack-notifications/v2/queue/cleanup`. The endpoint
+returns `404` unless `slackMessageQueue.cleanup.enabled` is set to `true`.
+
+A required `count` deletes up to that many matching messages, oldest first.
+
+```json
+{"count": 1000, "channel": "channel-name-here"}
+```
+
+The optional `channel` filter matches the stored Slack message's `channel` value exactly.
+Omit `channel` to apply the count across all channels.
+Pending, in-progress and retryable failed messages are eligible. A successful response
+returns HTTP `200` with the number actually deleted, for example `{"deleted": 1000}`.
+
 ### Allow listed domains
 
 Any URL can be checked against the allow listed domains stored in LinkUtils.scala.
